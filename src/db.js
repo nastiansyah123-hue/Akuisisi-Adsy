@@ -1,7 +1,9 @@
 import {readAllRows} from './remoteRows';
 import {createClient} from '@supabase/supabase-js';
 export const supabase=import.meta.env.VITE_SUPABASE_URL&&import.meta.env.VITE_SUPABASE_ANON_KEY?createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_ANON_KEY):null;
-export async function loadRemote(){const tables=['reports','ads','assignments','catalog','packageCorrections','leadReports','profiles','sl_teams','kpi_targets'];const results=await Promise.all(tables.map(t=>readAllRows(supabase,t)));const obj=Object.fromEntries(tables.map((t,i)=>[t,results[i]]));obj.slTeams=obj.sl_teams;delete obj.sl_teams;obj.kpiTargets=obj.kpi_targets;delete obj.kpi_targets;return obj;}
+const DATE_TABLES=new Set(['reports','ads']);
+export async function loadRemote(dateRange){const tables=['reports','ads','assignments','catalog','packageCorrections','leadReports','profiles','sl_teams','kpi_targets'];const results=await Promise.all(tables.map(t=>readAllRows(supabase,t,500,dateRange&&DATE_TABLES.has(t)?dateRange:undefined)));const obj=Object.fromEntries(tables.map((t,i)=>[t,results[i]]));obj.slTeams=obj.sl_teams;delete obj.sl_teams;obj.kpiTargets=obj.kpi_targets;delete obj.kpi_targets;return obj;}
+export async function loadTimeSeries(dateRange){const[reports,ads]=await Promise.all([readAllRows(supabase,'reports',500,dateRange),readAllRows(supabase,'ads',500,dateRange)]);return{reports,ads};}
 export async function saveRemote(table,value,existing){const {data,error}=await (existing?supabase.from(table).update(value).eq('id',value.id):supabase.from(table).insert(value)).select().single();if(error)throw error;return data;}
 
 export async function changeAccountRole(userId,role){const {error}=await supabase.rpc('change_account_role',{p_user_id:userId,p_role:role});if(error)throw error;}
@@ -40,8 +42,8 @@ export async function fetchAdvNames(){
   }catch{return[];}
 }
 
-export async function deleteReport(reportId){const {error}=await supabase.rpc('delete_report',{p_report_id:reportId});if(error)throw error;return loadRemote();}
-export async function deleteAd(adId){const {error}=await supabase.rpc('delete_ad',{p_ad_id:adId});if(error)throw error;return loadRemote();}
+export async function deleteReport(reportId){const {error}=await supabase.rpc('delete_report',{p_report_id:reportId});if(error)throw error;}
+export async function deleteAd(adId){const {error}=await supabase.rpc('delete_ad',{p_ad_id:adId});if(error)throw error;}
 
 export async function loadAiEvaluations(periodStart,periodEnd){
   if(!supabase)return{};
@@ -78,5 +80,5 @@ export async function syncBotWA(start,end){
   return data;
 }
 
-export async function correctRemote({reportId,packageId,delta,reason,expected}){const {error}=await supabase.rpc('correct_package',{p_report_id:reportId,p_package_id:packageId,p_delta:delta,p_reason:reason,p_expected:expected});if(error)throw error;return loadRemote();}
-export async function saveDailyRemote(report,counts,notes){const {error}=await supabase.rpc('save_cs_daily_report',{p_report:report,p_counts:counts,p_notes:notes});if(error)throw error;return loadRemote();}
+export async function correctRemote({reportId,packageId,delta,reason,expected}){const {error}=await supabase.rpc('correct_package',{p_report_id:reportId,p_package_id:packageId,p_delta:delta,p_reason:reason,p_expected:expected});if(error)throw error;}
+export async function saveDailyRemote(report,counts,notes){const {error}=await supabase.rpc('save_cs_daily_report',{p_report:report,p_counts:counts,p_notes:notes});if(error)throw error;}
