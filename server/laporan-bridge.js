@@ -363,31 +363,30 @@ export function createLaporanBridgeHandler() {
         if (d2 < d1) return respond({ error: 'end harus >= start' }, 400);
         if ((d2 - d1) / 86400000 > 31) return respond({ error: 'Maksimal 31 hari per sync' }, 400);
 
+        // Batch fetch: 2 queries for entire range instead of 2 per day
+        const rangeStart = `${start}T00:00:00+07:00`;
+        const rangeEnd = `${end}T23:59:59.999+07:00`;
+        const [allOrders, allConvs] = await Promise.all([
+          bFetch(`orders_new?created_at=gte.${encodeURIComponent(rangeStart)}&created_at=lte.${encodeURIComponent(rangeEnd)}&select=user_id,product_id,created_at`),
+          bFetch(`conversations?state->>is_form_lead=eq.true&created_at=gte.${encodeURIComponent(rangeStart)}&created_at=lte.${encodeURIComponent(rangeEnd)}&select=user_id,product_id,created_at`)
+        ]);
+        // Group by date + user_id + product_id
+        const pairMap = {};
+        for (const r of [...allOrders, ...allConvs]) {
+          if (!r.user_id || !r.product_id) continue;
+          const wib = new Date(new Date(r.created_at).getTime() + 7 * 3600000);
+          const dateStr = wib.toISOString().substring(0, 10);
+          const key = `${dateStr}::${r.user_id}::${r.product_id}`;
+          if (!pairMap[key]) pairMap[key] = { dateStr, user_id: r.user_id, product_id: r.product_id };
+        }
         const allResults = [];
-        const cur = new Date(d1);
-        while (cur <= d2) {
-          const dateStr = cur.toISOString().substring(0, 10);
-          const dayStart = `${dateStr}T00:00:00+07:00`;
-          const dayEnd   = `${dateStr}T23:59:59.999+07:00`;
-          const [orders, convs] = await Promise.all([
-            bFetch(`orders_new?created_at=gte.${encodeURIComponent(dayStart)}&created_at=lte.${encodeURIComponent(dayEnd)}&select=user_id,product_id`),
-            bFetch(`conversations?state->>is_form_lead=eq.true&created_at=gte.${encodeURIComponent(dayStart)}&created_at=lte.${encodeURIComponent(dayEnd)}&select=user_id,product_id`)
-          ]);
-          const seen = new Set();
-          const pairs = [];
-          for (const r of [...orders, ...convs]) {
-            const key = `${r.user_id}::${r.product_id}`;
-            if (!seen.has(key) && r.user_id && r.product_id) { seen.add(key); pairs.push(r); }
+        for (const { dateStr, user_id, product_id } of Object.values(pairMap)) {
+          try {
+            const r = await syncOne(user_id, product_id, dateStr);
+            if (r) allResults.push({ date: dateStr, ...r });
+          } catch (e) {
+            allResults.push({ date: dateStr, error: e.message, user_id, product_id });
           }
-          for (const { user_id, product_id } of pairs) {
-            try {
-              const r = await syncOne(user_id, product_id, dateStr);
-              if (r) allResults.push({ date: dateStr, ...r });
-            } catch (e) {
-              allResults.push({ date: dateStr, error: e.message, user_id, product_id });
-            }
-          }
-          cur.setDate(cur.getDate() + 1);
         }
         return respond({ ok: true, start, end, synced: allResults });
       } catch (err) {
