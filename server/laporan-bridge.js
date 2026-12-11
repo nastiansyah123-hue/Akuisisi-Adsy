@@ -314,9 +314,13 @@ export function createLaporanBridgeHandler() {
       }, 'cs,product,advertiser,channel,platform');
 
       // Query orders & leads tanpa user_id filter — cukup product_id=in.(...) karena UUID unik global
+      // Lead filter: channel CTWA → sumber=ctwa, channel Web → is_form_lead=true
+      const leadFilter = channel === 'CTWA'
+        ? `${pidFilter}&sumber=eq.ctwa`
+        : `${pidFilter}&state->>is_form_lead=eq.true`;
       const [ordersRaw, leadsRaw] = await Promise.all([
         bFetch(`orders_new?${pidFilter}&status=neq.batal&created_at=gte.${encodeURIComponent(dayStart)}&created_at=lte.${encodeURIComponent(dayEnd)}&select=id,qty`),
-        bFetch(`conversations?${pidFilter}&state->>is_form_lead=eq.true&created_at=gte.${encodeURIComponent(dayStart)}&created_at=lte.${encodeURIComponent(dayEnd)}&select=id,state`)
+        bFetch(`conversations?${leadFilter}&created_at=gte.${encodeURIComponent(dayStart)}&created_at=lte.${encodeURIComponent(dayEnd)}&select=id,state`)
       ]);
 
       const packageLines = packages.map(pkg => ({
@@ -402,7 +406,10 @@ export function createLaporanBridgeHandler() {
       try {
         const { table, record } = await request.json();
         if (!record) return respond({ ok: true, skipped: 'no_record' });
-        if (table === 'conversations' && !record.state?.is_form_lead) return respond({ ok: true, skipped: 'not_form_lead' });
+        // Accept form leads (is_form_lead) AND ctwa leads (sumber=ctwa)
+        if (table === 'conversations' && !record.state?.is_form_lead && record.sumber !== 'ctwa') {
+          return respond({ ok: true, skipped: 'not_form_or_ctwa_lead' });
+        }
         const { product_id, user_id, created_at } = record;
         if (!product_id || !user_id) return respond({ ok: true, skipped: 'missing_ids' });
         const wib = new Date(new Date(created_at).getTime() + 7 * 3600000);
