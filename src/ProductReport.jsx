@@ -60,6 +60,106 @@ function ContribBar({value,total,color}){
  </div>;
 }
 
+function ProductDetail({product,advs,css,reports,ads,hideSpend}){
+ const[tab,setTab]=useState('daily');
+ // Build daily rows per advertiser for this product
+ const dailyRows=useMemo(()=>{
+  const map={};
+  for(const r of reports){
+   if(r.product!==product)continue;
+   const k=r.date+'|'+r.advertiser;
+   if(!map[k])map[k]={date:r.date,advertiser:r.advertiser,leads:0,closing:0,units:0,revenue:0,spend:0};
+   const d=map[k];
+   d.leads+=Number(r.leads);
+   d.closing+=Number(r.closing)-Number(r.invalid);
+   d.units+=Number(r.units)-Number(r.invalidUnits);
+   d.revenue+=Number(r.revenue);
+  }
+  for(const a of (ads||[])){
+   if(a.product!==product)continue;
+   const k=a.date+'|'+a.advertiser;
+   if(!map[k])map[k]={date:a.date,advertiser:a.advertiser,leads:0,closing:0,units:0,revenue:0,spend:0};
+   map[k].spend+=Number(a.budget)*(1+Number(a.tax)/100);
+  }
+  return Object.values(map).sort((a,b)=>b.date.localeCompare(a.date)||a.advertiser.localeCompare(b.advertiser));
+ },[reports,ads,product]);
+
+ const dayNames=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+ const fmtDate=d=>{const dt=new Date(d+'T12:00:00');return `${dayNames[dt.getDay()]}, ${d.split('-')[2]} ${new Intl.DateTimeFormat('id',{month:'long'}).format(dt)} ${d.split('-')[0]}`};
+
+ return <div className="adv-card-detail">
+  <div style={{display:'flex',gap:6,padding:'12px 22px 8px'}}>
+   <button onClick={()=>setTab('daily')} style={{padding:'7px 14px',borderRadius:6,fontSize:11,fontWeight:tab==='daily'?650:500,background:tab==='daily'?'#eaf4fa':'transparent',color:tab==='daily'?'#073b56':'#587488',border:tab==='daily'?'1px solid #cce0ec':'1px solid transparent'}}>Rekap Harian</button>
+   <button onClick={()=>setTab('summary')} style={{padding:'7px 14px',borderRadius:6,fontSize:11,fontWeight:tab==='summary'?650:500,background:tab==='summary'?'#eaf4fa':'transparent',color:tab==='summary'?'#073b56':'#587488',border:tab==='summary'?'1px solid #cce0ec':'1px solid transparent'}}>Ringkasan</button>
+  </div>
+
+  {tab==='daily'?<>
+   <h3 style={{margin:'8px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Rekap Harian Advertiser</h3>
+   <p style={{margin:'0 22px 12px',fontSize:10,color:'#587488'}}>Performa harian per advertiser — semua kolom seperti spreadsheet</p>
+   <div className="table-wrap" style={{maxHeight:500,overflowY:'auto'}}>
+    <ResponsiveTable><thead><tr>
+     <th>Tanggal</th>
+     <th>Advertiser</th>
+     {!hideSpend&&<th>Budget Iklan+Pajak</th>}
+     <th>Leads</th>
+     <th>Closing</th>
+     <th>Unit</th>
+     <th>CR</th>
+     {!hideSpend&&<th>CPL</th>}
+     {!hideSpend&&<th>CAC</th>}
+     {!hideSpend&&<th>CAQ</th>}
+     <th>Omzet</th>
+    </tr></thead><tbody>{dailyRows.map(d=>{
+     const crVal=d.leads?d.closing/d.leads:0;
+     const cpl=d.leads&&d.spend?d.spend/d.leads:0;
+     const cac=d.closing&&d.spend?d.spend/d.closing:0;
+     const caqVal=d.revenue&&d.spend?d.spend/d.revenue:0;
+     return <tr key={d.date+'|'+d.advertiser}>
+      <td className="nowrap" style={{fontWeight:550,color:'#1d5c7b'}}>{fmtDate(d.date)}</td>
+      <td><strong>{d.advertiser}</strong></td>
+      {!hideSpend&&<td>{money(d.spend)}</td>}
+      <td>{num(d.leads)}</td>
+      <td>{num(d.closing)}</td>
+      <td>{num(d.units)}</td>
+      <td><span className="rate">{pct(crVal)}</span></td>
+      {!hideSpend&&<td>{cpl?money(cpl):'—'}</td>}
+      {!hideSpend&&<td>{cac?money(cac):'—'}</td>}
+      {!hideSpend&&<td>{caqVal?pct(caqVal):'—'}</td>}
+      <td className="money">{money(d.revenue)}</td>
+     </tr>})}
+     {!dailyRows.length&&<tr><td colSpan={hideSpend?6:10} style={{textAlign:'center',color:'#587488',padding:30}}>Belum ada data harian</td></tr>}
+    </tbody></ResponsiveTable>
+   </div>
+  </>:<>
+   <h3 style={{margin:'8px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Per Advertiser</h3>
+   <div className="table-wrap"><ResponsiveTable><thead><tr><th>Advertiser</th><th>Leads</th><th>Closing</th><th>CR</th>{!hideSpend&&<th>Biaya Iklan</th>}<th>Omzet</th>{!hideSpend&&<th>CAC</th>}{!hideSpend&&<th>CAQ</th>}</tr></thead><tbody>{advs.map(d=>
+    <tr key={d.advertiser}>
+     <td><strong>{d.advertiser}</strong></td>
+     <td>{num(d.leads)}</td>
+     <td>{num(d.closing)}</td>
+     <td><span className="rate">{pct(d.leads?d.closing/d.leads:0)}</span></td>
+     {!hideSpend&&<td>{money(d.spend)}</td>}
+     <td className="money">{money(d.revenue)}</td>
+     {!hideSpend&&<td>{d.closing&&d.spend?money(d.spend/d.closing):'—'}</td>}
+     {!hideSpend&&<td>{d.revenue&&d.spend?pct(d.spend/d.revenue):'—'}</td>}
+    </tr>
+   )}</tbody></ResponsiveTable></div>
+   <h3 style={{margin:'16px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Per CS</h3>
+   <div className="table-wrap"><ResponsiveTable><thead><tr><th>CS</th><th>Leads</th><th>Closing</th><th>CR</th><th>Unit</th><th>Omzet</th><th>Upsell</th></tr></thead><tbody>{css.map(d=>{
+    const u=d.closing>0?(d.units/d.closing):0;
+    return <tr key={d.cs}>
+     <td><span className="person"><span className="person-avatar">{d.cs.slice(0,2).toUpperCase()}</span>{d.cs}</span></td>
+     <td>{num(d.leads)}</td>
+     <td>{num(d.closing)}</td>
+     <td><span className="rate">{pct(d.leads?d.closing/d.leads:0)}</span></td>
+     <td>{num(d.units)}</td>
+     <td className="money">{money(d.revenue)}</td>
+     <td>{u?u.toFixed(2)+'×':'—'}</td>
+    </tr>})}</tbody></ResponsiveTable></div>
+  </>}
+ </div>;
+}
+
 export default function ProductReport({reports,ads,hideSpend}){
  const[expanded,setExpanded]=useState(new Set());
 
@@ -155,33 +255,7 @@ export default function ProductReport({reports,ads,hideSpend}){
      <small style={{fontSize:11,color:'#8ca3b3',whiteSpace:'nowrap'}}>Kontribusi omzet</small>
      <ContribBar value={r.revenue} total={totalRevenue} color={colors[i%colors.length]}/>
     </div>
-    {isOpen&&<div className="adv-card-detail">
-     <h3 style={{margin:'12px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Per Advertiser</h3>
-     <div className="table-wrap"><ResponsiveTable><thead><tr><th>Advertiser</th><th>Leads</th><th>Closing</th><th>CR</th>{!hideSpend&&<th>Biaya Iklan</th>}<th>Omzet</th>{!hideSpend&&<th>CAC</th>}{!hideSpend&&<th>CAQ</th>}</tr></thead><tbody>{advs.map(d=>
-      <tr key={d.advertiser}>
-       <td><strong>{d.advertiser}</strong></td>
-       <td>{num(d.leads)}</td>
-       <td>{num(d.closing)}</td>
-       <td><span className="rate">{pct(d.leads?d.closing/d.leads:0)}</span></td>
-       {!hideSpend&&<td>{money(d.spend)}</td>}
-       <td className="money">{money(d.revenue)}</td>
-       {!hideSpend&&<td>{d.closing&&d.spend?money(d.spend/d.closing):'—'}</td>}
-       {!hideSpend&&<td>{d.revenue&&d.spend?pct(d.spend/d.revenue):'—'}</td>}
-      </tr>
-     )}</tbody></ResponsiveTable></div>
-     <h3 style={{margin:'16px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Per CS</h3>
-     <div className="table-wrap"><ResponsiveTable><thead><tr><th>CS</th><th>Leads</th><th>Closing</th><th>CR</th><th>Unit</th><th>Omzet</th><th>Upsell</th></tr></thead><tbody>{css.map(d=>{
-      const u=d.closing>0?(d.units/d.closing):0;
-      return <tr key={d.cs}>
-       <td><span className="person"><span className="person-avatar">{d.cs.slice(0,2).toUpperCase()}</span>{d.cs}</span></td>
-       <td>{num(d.leads)}</td>
-       <td>{num(d.closing)}</td>
-       <td><span className="rate">{pct(d.leads?d.closing/d.leads:0)}</span></td>
-       <td>{num(d.units)}</td>
-       <td className="money">{money(d.revenue)}</td>
-       <td>{u?u.toFixed(2)+'×':'—'}</td>
-      </tr>})}</tbody></ResponsiveTable></div>
-    </div>}
+    {isOpen&&<ProductDetail product={r.product} advs={advs} css={css} reports={reports} ads={ads} hideSpend={hideSpend}/>}
    </section>})}
  </>;
 }
