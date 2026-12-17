@@ -1,32 +1,36 @@
-import React,{useState,useMemo}from'react';import{ChevronDown,ChevronRight,Inbox,Layers,TrendingUp}from'lucide-react';import ResponsiveTable from'./ResponsiveTable';
+import React,{useState,useMemo,useRef}from'react';import{ChevronDown,ChevronRight,Inbox,Layers,TrendingUp}from'lucide-react';import ResponsiveTable from'./ResponsiveTable';
 const money=n=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n||0);
 const num=n=>new Intl.NumberFormat('id-ID').format(n||0);
 const pct=n=>`${(n*100).toFixed(1)}%`;
 const colors=['#073b56','#00a8df','#ffd12a','#70cee8','#a6bed0','#d7a400','#45c582','#9987b0','#bb976a','#7895aa'];
 
 function ProductTrendChart({dailyByProd,productNames}){
- // collect all dates
+ const[hover,setHover]=useState(null);
+ const wrapRef=useRef(null);
  const allDates=new Set();
  for(const pk of productNames)for(const d of (dailyByProd[pk]||[]))allDates.add(d.date);
  const days=[...allDates].sort();
  if(days.length<2)return <div style={{padding:'0 22px 17px',color:'#587488',fontSize:11}}>Butuh minimal 2 hari data untuk menampilkan grafik.</div>;
- // build lookup
  const lookup={};
  for(const pk of productNames){lookup[pk]={};for(const d of (dailyByProd[pk]||[]))lookup[pk][d.date]=d.value}
  const max=Math.max(1,...productNames.flatMap(pk=>days.map(d=>lookup[pk]?.[d]||0)));
  const W=700,H=180,step=W/Math.max(days.length-1,1);
  const point=(pk,i)=>{const v=lookup[pk]?.[days[i]]||0;return `${i*step},${H-12-v/max*(H-30)}`};
  const line=pk=>days.map((_,i)=>point(pk,i)).join(' ');
+ const prods=productNames.slice(0,8);
+ const onMove=e=>{const rect=wrapRef.current?.querySelector('svg')?.getBoundingClientRect();if(!rect)return;const x=(e.clientX-rect.left)/rect.width*W;const idx=Math.round(x/step);if(idx>=0&&idx<days.length)setHover(idx);else setHover(null)};
  return <div className="chart">
-  <div className="chart-legend">{productNames.slice(0,8).map((pk,i)=><span key={pk}><i style={{width:7,height:7,borderRadius:2,background:colors[i%colors.length],display:'inline-block'}}/>{pk}</span>)}</div>
+  <div className="chart-legend">{prods.map((pk,i)=><span key={pk}><i style={{width:7,height:7,borderRadius:2,background:colors[i%colors.length],display:'inline-block'}}/>{pk}</span>)}</div>
   <div className="chart-plot">
    <div className="y-axis">{[1,.75,.5,.25,0].map(v=><span key={v}>{max*v>=1e6?`${(max*v/1e6).toFixed(1)} jt`:`${Math.round(max*v/1000)} rb`}</span>)}</div>
-   <div className="svg-wrap">
+   <div className="svg-wrap" ref={wrapRef} onMouseMove={onMove} onMouseLeave={()=>setHover(null)} style={{position:'relative'}}>
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Tren omzet per produk">
      {[0,1,2,3,4].map(i=><line key={i} x1="0" x2={W} y1={i*(H-12)/4} y2={i*(H-12)/4} stroke="#e3eef5" strokeDasharray="4 4"/>)}
-     {productNames.slice(0,8).map((pk,pi)=><polyline key={pk} points={line(pk)} fill="none" stroke={colors[pi%colors.length]} strokeWidth={pi===0?"2.5":"1.8"} strokeOpacity={pi===0?1:0.7} vectorEffect="non-scaling-stroke"/>)}
-     {productNames.slice(0,8).map((pk,pi)=>{const last=days.length-1;const v=lookup[pk]?.[days[last]]||0;const cx=last*step;const cy=H-12-v/max*(H-30);return <circle key={pk+'dot'} cx={cx} cy={cy} r="3" fill={colors[pi%colors.length]}><title>{pk}: {money(v)}</title></circle>})}
+     {hover!==null&&<line x1={hover*step} x2={hover*step} y1="0" y2={H} stroke="#587488" strokeWidth="1" strokeDasharray="3 3" opacity=".5"/>}
+     {prods.map((pk,pi)=><polyline key={pk} points={line(pk)} fill="none" stroke={colors[pi%colors.length]} strokeWidth={pi===0?"2.5":"1.8"} strokeOpacity={pi===0?1:0.7} vectorEffect="non-scaling-stroke"/>)}
+     {prods.map((pk,pi)=>{const idx=hover!==null?hover:days.length-1;const v=lookup[pk]?.[days[idx]]||0;const cx=idx*step;const cy=H-12-v/max*(H-30);return <circle key={pk+'dot'} cx={cx} cy={cy} r={hover!==null?4:3} fill={colors[pi%colors.length]}/>})}
     </svg>
+    {hover!==null&&days[hover]&&<div className="chart-tooltip" style={{left:`${hover*step/W*100}%`}}><strong>{days[hover].split('-').reverse().join('/')}</strong>{prods.map((pk,pi)=>{const v=lookup[pk]?.[days[hover]]||0;return v>0?<div key={pk}><i style={{width:6,height:6,borderRadius:2,background:colors[pi%colors.length],display:'inline-block'}}/> {pk}: {money(v)}</div>:null})}</div>}
     <div className="x-axis">{days.filter((_,i)=>days.length<12||i%Math.ceil(days.length/8)===0).map(d=><span key={d}>{d.slice(8)} {new Intl.DateTimeFormat('id',{month:'short'}).format(new Date(d+'T12:00:00'))}</span>)}</div>
    </div>
   </div>
