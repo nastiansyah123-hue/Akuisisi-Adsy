@@ -1,8 +1,10 @@
-import React,{useState,useMemo,useRef}from'react';import{ChevronDown,ChevronRight,Inbox,Layers,TrendingUp}from'lucide-react';import ResponsiveTable from'./ResponsiveTable';
+import React,{useState,useMemo,useRef}from'react';import{ChevronDown,ChevronRight,Inbox,Layers,TrendingUp,Wallet,Megaphone,ShoppingBag,Target,Package}from'lucide-react';import ResponsiveTable from'./ResponsiveTable';
 const money=n=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n||0);
 const num=n=>new Intl.NumberFormat('id-ID').format(n||0);
 const pct=n=>`${(n*100).toFixed(1)}%`;
 const colors=['#073b56','#00a8df','#ffd12a','#70cee8','#a6bed0','#d7a400','#45c582','#9987b0','#bb976a','#7895aa'];
+
+function StatCard({label,value,icon:Icon,note,color}){return <section className="stat card"><div className="stat-top"><span>{label}</span><span className={`stat-icon ${color}`}><Icon size={18}/></span></div><strong>{value}</strong><div className="stat-note"><span className={`tiny-dot ${color}`}/>{note}</div></section>}
 
 function ProductTrendChart({dailyByProd,productNames}){
  const[hover,setHover]=useState(null);
@@ -93,19 +95,31 @@ export default function ProductReport({reports,ads,hideSpend}){
    p.advertisers[advK].spend+=spend;
   }
   const rowArr=Object.values(byProd).sort((a,b)=>b.revenue-a.revenue);
-  const totRev=rowArr.reduce((s,r)=>s+r.revenue,0);
+  const tot={revenue:0,leads:0,closing:0,units:0,spend:0};
+  for(const r of rowArr){tot.revenue+=r.revenue;tot.leads+=r.leads;tot.closing+=r.closing;tot.units+=r.units;tot.spend+=r.spend}
   const dailySorted={};
   for(const[pk,dayMap]of Object.entries(daily)){
    dailySorted[pk]=Object.entries(dayMap).sort(([a],[b])=>a.localeCompare(b)).map(([date,value])=>({date,value}));
   }
-  return{rows:rowArr,totalRevenue:totRev,dailyByProd:dailySorted,productNames:rowArr.map(r=>r.product)};
+  return{rows:rowArr,totalRevenue:tot.revenue,total:tot,dailyByProd:dailySorted,productNames:rowArr.map(r=>r.product)};
  },[reports,ads]);
 
  function toggle(name){setExpanded(prev=>{const next=new Set(prev);if(next.has(name))next.delete(name);else next.add(name);return next})}
 
  if(!rows.length)return <div className="empty"><Inbox size={30}/><strong>Belum ada data produk</strong><p>Ubah filter atau tunggu laporan masuk.</p></div>;
 
+ const cr=total.leads?total.closing/total.leads:0;
+ const upsellAll=total.closing?total.units/total.closing:0;
+ const caq=!hideSpend&&total.revenue?total.spend/total.revenue:null;
+
  return <>
+  <div className="stats">
+   <StatCard label="Total omzet" value={money(total.revenue)} icon={Wallet} note={`${rows.length} produk aktif`} color="green"/>
+   {!hideSpend?<StatCard label="Biaya iklan + pajak" value={money(total.spend)} icon={Megaphone} note="Gabungan semua produk" color="orange"/>:<StatCard label="Jumlah leads" value={num(total.leads)} icon={Megaphone} note="Total leads semua produk" color="orange"/>}
+   <StatCard label="Total closing" value={num(total.closing)} icon={ShoppingBag} note={`${num(total.units)} unit terjual`} color="blue"/>
+   <StatCard label="Closing rate" value={pct(cr)} icon={Target} note={`${num(total.leads)} leads ditangani`} color="violet"/>
+   {!hideSpend?<StatCard label="CAQ" value={caq!==null?pct(caq):'—'} icon={TrendingUp} note="Biaya iklan ÷ omzet" color="green"/>:<StatCard label="Upsell" value={upsellAll?upsellAll.toFixed(2)+'×':'—'} icon={TrendingUp} note="Unit ÷ closing" color="green"/>}
+  </div>
   <div className="charts">
    <section className="card growth">
     <div className="card-head"><div><h2>Tren omzet per produk</h2><p>Perbandingan omzet harian antar produk</p></div><span className="live-tag"><span/>Rekap otomatis</span></div>
