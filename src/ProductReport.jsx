@@ -98,7 +98,7 @@ function ProductDetail({product,advs,css,reports,ads,hideSpend}){
 
   {tab==='daily'?<>
    {!pivotDates.length&&<div style={{padding:'20px 22px',color:'#587488',fontSize:11}}>Belum ada data harian</div>}
-   {pivotDates.length>0&&<div className="table-wrap" style={{overflowX:'auto'}}>
+   {pivotDates.length>0&&<div className="table-wrap" style={{overflowX:'auto',overflowY:'auto',maxHeight:480}}>
     <table style={{width:'auto',minWidth:'100%',borderCollapse:'collapse',whiteSpace:'nowrap',fontSize:11}}>
      <thead>
       <tr>
@@ -124,6 +124,18 @@ function ProductDetail({product,advs,css,reports,ads,hideSpend}){
         {!hideSpend&&<td style={{padding:'11px 10px',textAlign:'right',...(caqVal>0.55?{background:'#fbefeb'}:{})}}>{caqVal?<span className="rate" style={caqVal>0.55?{background:'#f8ddd5',color:'#a35343'}:{}}>{pct(caqVal)}</span>:'—'}</td>}
        </React.Fragment>})}
      </tr>)}</tbody>
+     <tfoot><tr style={{borderTop:'2px solid #d8e7f0',background:'#f4f9fc',position:'sticky',bottom:0,zIndex:1}}>
+      <td style={{position:'sticky',left:0,zIndex:2,background:'#eaf4fa',padding:'12px 16px',fontWeight:700,color:'#073b56',borderRight:'1px solid #d8e7f0',fontSize:11}}>TOTAL</td>
+      {pivotAdvs.map(adv=>{
+       const totSpend=pivotDates.reduce((s,date)=>{const d=pivotLookup[date+'|'+adv];return s+(d?.spend||0)},0);
+       const totRev=pivotDates.reduce((s,date)=>{const d=pivotLookup[date+'|'+adv];return s+(d?.revenue||0)},0);
+       const totCaq=totRev&&totSpend?totSpend/totRev:0;
+       return <React.Fragment key={adv+'tot'}>
+        {!hideSpend&&<td style={{padding:'12px 10px',textAlign:'right',borderLeft:'2px solid #d8e7f0',fontWeight:650,color:'#073b56',fontSize:11}}>{totSpend?money(totSpend):'—'}</td>}
+        <td style={{padding:'12px 10px',textAlign:'right',fontWeight:700,color:'#073b56',fontSize:11,...(hideSpend?{borderLeft:'2px solid #d8e7f0'}:{})}}>{totRev?money(totRev):'—'}</td>
+        {!hideSpend&&<td style={{padding:'12px 10px',textAlign:'right',...(totCaq>0.55?{background:'#fbefeb'}:{})}}>{totCaq?<span className="rate" style={{fontWeight:650,...(totCaq>0.55?{background:'#f8ddd5',color:'#a35343'}:{})}}>{pct(totCaq)}</span>:'—'}</td>}
+       </React.Fragment>})}
+     </tr></tfoot>
     </table>
    </div>}
   </>:<>
