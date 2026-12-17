@@ -62,26 +62,29 @@ function ContribBar({value,total,color}){
 
 function ProductDetail({product,advs,css,reports,ads,hideSpend}){
  const[tab,setTab]=useState('daily');
- // Build daily rows per advertiser for this product
- const dailyRows=useMemo(()=>{
+ // Build pivot: dates as rows, advertisers as column groups (budget, omzet, caq)
+ const{advNames:pivotAdvs,dates:pivotDates,lookup:pivotLookup}=useMemo(()=>{
   const map={};
+  const advTotals={};
   for(const r of reports){
    if(r.product!==product)continue;
    const k=r.date+'|'+r.advertiser;
-   if(!map[k])map[k]={date:r.date,advertiser:r.advertiser,leads:0,closing:0,units:0,revenue:0,spend:0};
-   const d=map[k];
-   d.leads+=Number(r.leads);
-   d.closing+=Number(r.closing)-Number(r.invalid);
-   d.units+=Number(r.units)-Number(r.invalidUnits);
-   d.revenue+=Number(r.revenue);
+   if(!map[k])map[k]={date:r.date,advertiser:r.advertiser,revenue:0,spend:0};
+   map[k].revenue+=Number(r.revenue);
+   advTotals[r.advertiser]=(advTotals[r.advertiser]||0)+Number(r.revenue);
   }
   for(const a of (ads||[])){
    if(a.product!==product)continue;
    const k=a.date+'|'+a.advertiser;
-   if(!map[k])map[k]={date:a.date,advertiser:a.advertiser,leads:0,closing:0,units:0,revenue:0,spend:0};
+   if(!map[k])map[k]={date:a.date,advertiser:a.advertiser,revenue:0,spend:0};
    map[k].spend+=Number(a.budget)*(1+Number(a.tax)/100);
+   if(!advTotals[a.advertiser])advTotals[a.advertiser]=0;
   }
-  return Object.values(map).sort((a,b)=>b.date.localeCompare(a.date)||a.advertiser.localeCompare(b.advertiser));
+  const names=Object.entries(advTotals).sort((a,b)=>b[1]-a[1]).map(([n])=>n);
+  const allDates=[...new Set(Object.values(map).map(d=>d.date))].sort((a,b)=>b.localeCompare(a));
+  const lk={};
+  for(const d of Object.values(map))lk[d.date+'|'+d.advertiser]=d;
+  return{advNames:names,dates:allDates,lookup:lk};
  },[reports,ads,product]);
 
  const dayNames=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
@@ -94,42 +97,35 @@ function ProductDetail({product,advs,css,reports,ads,hideSpend}){
   </div>
 
   {tab==='daily'?<>
-   <h3 style={{margin:'8px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Rekap Harian Advertiser</h3>
-   <p style={{margin:'0 22px 12px',fontSize:10,color:'#587488'}}>Performa harian per advertiser — semua kolom seperti spreadsheet</p>
-   <div className="table-wrap" style={{maxHeight:500,overflowY:'auto'}}>
-    <ResponsiveTable><thead><tr>
-     <th>Tanggal</th>
-     <th>Advertiser</th>
-     {!hideSpend&&<th>Budget Iklan+Pajak</th>}
-     <th>Leads</th>
-     <th>Closing</th>
-     <th>Unit</th>
-     <th>CR</th>
-     {!hideSpend&&<th>CPL</th>}
-     {!hideSpend&&<th>CAC</th>}
-     {!hideSpend&&<th>CAQ</th>}
-     <th>Omzet</th>
-    </tr></thead><tbody>{dailyRows.map(d=>{
-     const crVal=d.leads?d.closing/d.leads:0;
-     const cpl=d.leads&&d.spend?d.spend/d.leads:0;
-     const cac=d.closing&&d.spend?d.spend/d.closing:0;
-     const caqVal=d.revenue&&d.spend?d.spend/d.revenue:0;
-     return <tr key={d.date+'|'+d.advertiser}>
-      <td className="nowrap" style={{fontWeight:550,color:'#1d5c7b'}}>{fmtDate(d.date)}</td>
-      <td><strong>{d.advertiser}</strong></td>
-      {!hideSpend&&<td>{money(d.spend)}</td>}
-      <td>{num(d.leads)}</td>
-      <td>{num(d.closing)}</td>
-      <td>{num(d.units)}</td>
-      <td><span className="rate">{pct(crVal)}</span></td>
-      {!hideSpend&&<td>{cpl?money(cpl):'—'}</td>}
-      {!hideSpend&&<td>{cac?money(cac):'—'}</td>}
-      {!hideSpend&&<td>{caqVal?pct(caqVal):'—'}</td>}
-      <td className="money">{money(d.revenue)}</td>
-     </tr>})}
-     {!dailyRows.length&&<tr><td colSpan={hideSpend?6:10} style={{textAlign:'center',color:'#587488',padding:30}}>Belum ada data harian</td></tr>}
-    </tbody></ResponsiveTable>
-   </div>
+   {!pivotDates.length&&<div style={{padding:'20px 22px',color:'#587488',fontSize:11}}>Belum ada data harian</div>}
+   {pivotDates.length>0&&<div className="table-wrap" style={{overflowX:'auto'}}>
+    <table style={{width:'auto',minWidth:'100%',borderCollapse:'collapse',whiteSpace:'nowrap',fontSize:11}}>
+     <thead>
+      <tr>
+       <th rowSpan={2} style={{position:'sticky',left:0,zIndex:2,background:'#eaf4fa',padding:'10px 16px',borderBottom:'1px solid #d8e7f0',fontSize:9,color:'#587488',textAlign:'left',verticalAlign:'bottom'}}>TANGGAL</th>
+       {pivotAdvs.map(adv=><th key={adv} colSpan={hideSpend?1:3} style={{padding:'10px 8px 4px',borderBottom:'1px solid #eaf4fa',borderLeft:'2px solid #d8e7f0',fontSize:11,color:'#073b56',fontWeight:650,textAlign:'center'}}>{adv}</th>)}
+      </tr>
+      <tr>
+       {pivotAdvs.map(adv=><React.Fragment key={adv+'sub'}>
+        {!hideSpend&&<th style={{padding:'4px 10px 10px',borderBottom:'1px solid #d8e7f0',borderLeft:'2px solid #d8e7f0',fontSize:8,color:'#587488',textAlign:'right',fontWeight:500}}>BUDGET</th>}
+        <th style={{padding:'4px 10px 10px',borderBottom:'1px solid #d8e7f0',fontSize:8,color:'#587488',textAlign:'right',fontWeight:500,...(hideSpend?{borderLeft:'2px solid #d8e7f0'}:{})}}>OMZET</th>
+        {!hideSpend&&<th style={{padding:'4px 10px 10px',borderBottom:'1px solid #d8e7f0',fontSize:8,color:'#587488',textAlign:'right',fontWeight:500}}>CAQ</th>}
+       </React.Fragment>)}
+      </tr>
+     </thead>
+     <tbody>{pivotDates.map(date=><tr key={date} style={{borderBottom:'1px solid #eaf4fa'}}>
+      <td style={{position:'sticky',left:0,zIndex:1,background:'#fff',padding:'11px 16px',fontWeight:550,color:'#1d5c7b',borderRight:'1px solid #eaf4fa'}}>{fmtDate(date)}</td>
+      {pivotAdvs.map(adv=>{
+       const d=pivotLookup[date+'|'+adv];
+       const caqVal=d&&d.revenue&&d.spend?d.spend/d.revenue:0;
+       return <React.Fragment key={adv}>
+        {!hideSpend&&<td style={{padding:'11px 10px',textAlign:'right',borderLeft:'2px solid #f0f5f9',color:'#587488'}}>{d&&d.spend?money(d.spend):'—'}</td>}
+        <td style={{padding:'11px 10px',textAlign:'right',fontWeight:550,color:'#1d5c7b',...(hideSpend?{borderLeft:'2px solid #f0f5f9'}:{})}}>{d&&d.revenue?money(d.revenue):'—'}</td>
+        {!hideSpend&&<td style={{padding:'11px 10px',textAlign:'right',...(caqVal>0.55?{background:'#fbefeb'}:{})}}>{caqVal?<span className="rate" style={caqVal>0.55?{background:'#f8ddd5',color:'#a35343'}:{}}>{pct(caqVal)}</span>:'—'}</td>}
+       </React.Fragment>})}
+     </tr>)}</tbody>
+    </table>
+   </div>}
   </>:<>
    <h3 style={{margin:'8px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Per Advertiser</h3>
    <div className="table-wrap"><ResponsiveTable><thead><tr><th>Advertiser</th><th>Leads</th><th>Closing</th><th>CR</th>{!hideSpend&&<th>Biaya Iklan</th>}<th>Omzet</th>{!hideSpend&&<th>CAC</th>}{!hideSpend&&<th>CAQ</th>}</tr></thead><tbody>{advs.map(d=>
