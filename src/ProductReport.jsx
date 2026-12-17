@@ -1,25 +1,47 @@
-import React,{useState,useMemo}from'react';import{ChevronDown,ChevronRight,Inbox}from'lucide-react';import ResponsiveTable from'./ResponsiveTable';
+import React,{useState,useMemo}from'react';import{ChevronDown,ChevronRight,Inbox,Layers,TrendingUp}from'lucide-react';import ResponsiveTable from'./ResponsiveTable';
 const money=n=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n||0);
 const num=n=>new Intl.NumberFormat('id-ID').format(n||0);
 const pct=n=>`${(n*100).toFixed(1)}%`;
+const colors=['#073b56','#00a8df','#ffd12a','#70cee8','#a6bed0','#d7a400','#45c582','#9987b0','#bb976a','#7895aa'];
 
-function Sparkline({data}){
- if(!data||data.length<2)return null;
- const vals=data.map(d=>d.value);
- const max=Math.max(...vals),min=Math.min(...vals);
- const range=max-min||1;
- const W=80,H=28,pad=2;
- const points=vals.map((v,i)=>{
-  const x=pad+i*(W-pad*2)/(vals.length-1);
-  const y=H-pad-(v-min)/range*(H-pad*2);
-  return `${x},${y}`;
- }).join(' ');
- const trend=vals[vals.length-1]>=vals[0];
- const color=trend?'#00a86b':'#d94040';
- return <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{display:'block'}}>
-  <polyline points={points} fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-  <circle cx={parseFloat(points.split(' ').pop().split(',')[0])} cy={parseFloat(points.split(' ').pop().split(',')[1])} r="2.5" fill={color}/>
- </svg>;
+function ProductTrendChart({dailyByProd,productNames}){
+ // collect all dates
+ const allDates=new Set();
+ for(const pk of productNames)for(const d of (dailyByProd[pk]||[]))allDates.add(d.date);
+ const days=[...allDates].sort();
+ if(days.length<2)return <div style={{padding:'0 22px 17px',color:'#587488',fontSize:11}}>Butuh minimal 2 hari data untuk menampilkan grafik.</div>;
+ // build lookup
+ const lookup={};
+ for(const pk of productNames){lookup[pk]={};for(const d of (dailyByProd[pk]||[]))lookup[pk][d.date]=d.value}
+ const max=Math.max(1,...productNames.flatMap(pk=>days.map(d=>lookup[pk]?.[d]||0)));
+ const W=700,H=180,step=W/Math.max(days.length-1,1);
+ const point=(pk,i)=>{const v=lookup[pk]?.[days[i]]||0;return `${i*step},${H-12-v/max*(H-30)}`};
+ const line=pk=>days.map((_,i)=>point(pk,i)).join(' ');
+ return <div className="chart">
+  <div className="chart-legend">{productNames.slice(0,8).map((pk,i)=><span key={pk}><i style={{width:7,height:7,borderRadius:2,background:colors[i%colors.length],display:'inline-block'}}/>{pk}</span>)}</div>
+  <div className="chart-plot">
+   <div className="y-axis">{[1,.75,.5,.25,0].map(v=><span key={v}>{max*v>=1e6?`${(max*v/1e6).toFixed(1)} jt`:`${Math.round(max*v/1000)} rb`}</span>)}</div>
+   <div className="svg-wrap">
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Tren omzet per produk">
+     {[0,1,2,3,4].map(i=><line key={i} x1="0" x2={W} y1={i*(H-12)/4} y2={i*(H-12)/4} stroke="#e3eef5" strokeDasharray="4 4"/>)}
+     {productNames.slice(0,8).map((pk,pi)=><polyline key={pk} points={line(pk)} fill="none" stroke={colors[pi%colors.length]} strokeWidth={pi===0?"2.5":"1.8"} strokeOpacity={pi===0?1:0.7} vectorEffect="non-scaling-stroke"/>)}
+     {productNames.slice(0,8).map((pk,pi)=>{const last=days.length-1;const v=lookup[pk]?.[days[last]]||0;const cx=last*step;const cy=H-12-v/max*(H-30);return <circle key={pk+'dot'} cx={cx} cy={cy} r="3" fill={colors[pi%colors.length]}><title>{pk}: {money(v)}</title></circle>})}
+    </svg>
+    <div className="x-axis">{days.filter((_,i)=>days.length<12||i%Math.ceil(days.length/8)===0).map(d=><span key={d}>{d.slice(8)} {new Intl.DateTimeFormat('id',{month:'short'}).format(new Date(d+'T12:00:00'))}</span>)}</div>
+   </div>
+  </div>
+ </div>;
+}
+
+function ProductDonut({rows,totalRevenue}){
+ if(!totalRevenue)return <div className="empty"><Inbox size={30}/><strong>Belum ada data</strong></div>;
+ const entries=rows.map(r=>[r.product,r.revenue]).filter(([,v])=>v>0);
+ let offset=0;
+ const gradient=entries.map(([_,v],i)=>{const start=offset;offset+=v/totalRevenue*100;return `${colors[i%colors.length]} ${start}% ${offset}%`}).join(',');
+ return <div className="product-body">
+  <div className="donut" style={{background:`conic-gradient(${gradient})`}}><div><small>Total produk</small><strong>{entries.length}</strong><span>produk aktif</span></div></div>
+  <div className="product-legend">{entries.map(([p,v],i)=><div key={p}><i style={{background:colors[i%colors.length]}}/><span>{p}</span><strong>{pct(v/totalRevenue)}</strong></div>)}</div>
+ </div>;
 }
 
 function ContribBar({value,total,color}){
@@ -35,7 +57,7 @@ function ContribBar({value,total,color}){
 export default function ProductReport({reports,ads,hideSpend}){
  const[expanded,setExpanded]=useState(new Set());
 
- const{rows,totalRevenue,dailyByProd}=useMemo(()=>{
+ const{rows,totalRevenue,dailyByProd,productNames}=useMemo(()=>{
   const byProd={};
   const daily={};
   for(const r of reports){
@@ -52,7 +74,6 @@ export default function ProductReport({reports,ads,hideSpend}){
    if(!p.csMap[csK])p.csMap[csK]={cs:csK,leads:0,closing:0,units:0,revenue:0};
    const cv=p.csMap[csK];
    cv.leads+=leads;cv.closing+=closing;cv.units+=units;cv.revenue+=revenue;
-   // daily trend
    if(!daily[pk])daily[pk]={};
    if(!daily[pk][r.date])daily[pk][r.date]=0;
    daily[pk][r.date]+=revenue;
@@ -69,73 +90,80 @@ export default function ProductReport({reports,ads,hideSpend}){
   }
   const rowArr=Object.values(byProd).sort((a,b)=>b.revenue-a.revenue);
   const totRev=rowArr.reduce((s,r)=>s+r.revenue,0);
-  // convert daily map to sorted arrays
   const dailySorted={};
   for(const[pk,dayMap]of Object.entries(daily)){
    dailySorted[pk]=Object.entries(dayMap).sort(([a],[b])=>a.localeCompare(b)).map(([date,value])=>({date,value}));
   }
-  return{rows:rowArr,totalRevenue:totRev,dailyByProd:dailySorted};
+  return{rows:rowArr,totalRevenue:totRev,dailyByProd:dailySorted,productNames:rowArr.map(r=>r.product)};
  },[reports,ads]);
 
  function toggle(name){setExpanded(prev=>{const next=new Set(prev);if(next.has(name))next.delete(name);else next.add(name);return next})}
 
  if(!rows.length)return <div className="empty"><Inbox size={30}/><strong>Belum ada data produk</strong><p>Ubah filter atau tunggu laporan masuk.</p></div>;
 
- return <>{rows.map((r,i)=>{
-  const isOpen=expanded.has(r.product);
-  const advs=Object.values(r.advertisers).sort((a,b)=>b.revenue-a.revenue);
-  const css=Object.values(r.csMap).sort((a,b)=>b.revenue-a.revenue);
-  const upsell=r.closing>0?(r.units/r.closing):0;
-  const sparkData=dailyByProd[r.product]||[];
-  return <section key={r.product} className="card adv-card" style={{marginBottom:12}}>
-   <div className="adv-card-header" onClick={()=>toggle(r.product)}>
-    <span className="adv-rank">{i+1}</span>
-    <span className="person"><span className="person-avatar" style={{background:'#e0f0fa',color:'#007da8'}}>{r.product.slice(0,2).toUpperCase()}</span><div><strong>{r.product}</strong><small className="cell-sub">{advs.length} advertiser · {css.length} CS</small></div></span>
-    <div className="adv-card-metrics">
-     <div><small>Leads</small><strong>{num(r.leads)}</strong></div>
-     <div><small>Closing</small><strong>{num(r.closing)}</strong></div>
-     <div><small>CR</small><strong><span className="rate">{pct(r.leads?r.closing/r.leads:0)}</span></strong></div>
-     {!hideSpend&&<div><small>Biaya Iklan</small><strong>{money(r.spend)}</strong></div>}
-     <div><small>Omzet</small><strong className="money">{money(r.revenue)}</strong></div>
-     <div><small>Upsell</small><strong>{upsell?upsell.toFixed(2)+'×':'—'}</strong></div>
-     {!hideSpend&&<div><small>CAQ</small><strong>{r.revenue&&r.spend?pct(r.spend/r.revenue):'—'}</strong></div>}
-     <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:2}}>
-      <small>Tren</small>
-      <Sparkline data={sparkData}/>
+ return <>
+  <div className="charts">
+   <section className="card growth">
+    <div className="card-head"><div><h2>Tren omzet per produk</h2><p>Perbandingan omzet harian antar produk</p></div><span className="live-tag"><span/>Rekap otomatis</span></div>
+    <ProductTrendChart dailyByProd={dailyByProd} productNames={productNames}/>
+   </section>
+   <section className="card product-card">
+    <div className="card-head"><div><h2>Kontribusi produk</h2><p>Berdasarkan omzet bersih</p></div><Layers size={17}/></div>
+    <ProductDonut rows={rows} totalRevenue={totalRevenue}/>
+   </section>
+  </div>
+
+  {rows.map((r,i)=>{
+   const isOpen=expanded.has(r.product);
+   const advs=Object.values(r.advertisers).sort((a,b)=>b.revenue-a.revenue);
+   const css=Object.values(r.csMap).sort((a,b)=>b.revenue-a.revenue);
+   const upsell=r.closing>0?(r.units/r.closing):0;
+   return <section key={r.product} className="card adv-card" style={{marginBottom:12}}>
+    <div className="adv-card-header" onClick={()=>toggle(r.product)}>
+     <span className="adv-rank">{i+1}</span>
+     <span className="person"><span className="person-avatar" style={{background:colors[i%colors.length]+'22',color:colors[i%colors.length]}}>{r.product.slice(0,2).toUpperCase()}</span><div><strong>{r.product}</strong><small className="cell-sub">{advs.length} advertiser · {css.length} CS</small></div></span>
+     <div className="adv-card-metrics">
+      <div><small>Leads</small><strong>{num(r.leads)}</strong></div>
+      <div><small>Closing</small><strong>{num(r.closing)}</strong></div>
+      <div><small>CR</small><strong><span className="rate">{pct(r.leads?r.closing/r.leads:0)}</span></strong></div>
+      {!hideSpend&&<div><small>Biaya Iklan</small><strong>{money(r.spend)}</strong></div>}
+      <div><small>Omzet</small><strong className="money">{money(r.revenue)}</strong></div>
+      <div><small>Upsell</small><strong>{upsell?upsell.toFixed(2)+'×':'—'}</strong></div>
+      {!hideSpend&&<div><small>CAQ</small><strong>{r.revenue&&r.spend?pct(r.spend/r.revenue):'—'}</strong></div>}
      </div>
+     {isOpen?<ChevronDown size={16}/>:<ChevronRight size={16}/>}
     </div>
-    {isOpen?<ChevronDown size={16}/>:<ChevronRight size={16}/>}
-   </div>
-   <div style={{padding:'0 22px 8px',display:'flex',alignItems:'center',gap:10}}>
-    <small style={{fontSize:11,color:'#8ca3b3',whiteSpace:'nowrap'}}>Kontribusi omzet</small>
-    <ContribBar value={r.revenue} total={totalRevenue}/>
-   </div>
-   {isOpen&&<div className="adv-card-detail">
-    <h3 style={{margin:'12px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Per Advertiser</h3>
-    <div className="table-wrap"><ResponsiveTable><thead><tr><th>Advertiser</th><th>Leads</th><th>Closing</th><th>CR</th>{!hideSpend&&<th>Biaya Iklan</th>}<th>Omzet</th>{!hideSpend&&<th>CAC</th>}{!hideSpend&&<th>CAQ</th>}</tr></thead><tbody>{advs.map(d=>
-     <tr key={d.advertiser}>
-      <td><strong>{d.advertiser}</strong></td>
-      <td>{num(d.leads)}</td>
-      <td>{num(d.closing)}</td>
-      <td><span className="rate">{pct(d.leads?d.closing/d.leads:0)}</span></td>
-      {!hideSpend&&<td>{money(d.spend)}</td>}
-      <td className="money">{money(d.revenue)}</td>
-      {!hideSpend&&<td>{d.closing&&d.spend?money(d.spend/d.closing):'—'}</td>}
-      {!hideSpend&&<td>{d.revenue&&d.spend?pct(d.spend/d.revenue):'—'}</td>}
-     </tr>
-    )}</tbody></ResponsiveTable></div>
-    <h3 style={{margin:'16px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Per CS</h3>
-    <div className="table-wrap"><ResponsiveTable><thead><tr><th>CS</th><th>Leads</th><th>Closing</th><th>CR</th><th>Unit</th><th>Omzet</th><th>Upsell</th></tr></thead><tbody>{css.map(d=>{
-     const u=d.closing>0?(d.units/d.closing):0;
-     return <tr key={d.cs}>
-      <td><span className="person"><span className="person-avatar">{d.cs.slice(0,2).toUpperCase()}</span>{d.cs}</span></td>
-      <td>{num(d.leads)}</td>
-      <td>{num(d.closing)}</td>
-      <td><span className="rate">{pct(d.leads?d.closing/d.leads:0)}</span></td>
-      <td>{num(d.units)}</td>
-      <td className="money">{money(d.revenue)}</td>
-      <td>{u?u.toFixed(2)+'×':'—'}</td>
-     </tr>})}</tbody></ResponsiveTable></div>
-   </div>}
-  </section>})}</>;
+    <div style={{padding:'0 22px 8px',display:'flex',alignItems:'center',gap:10}}>
+     <small style={{fontSize:11,color:'#8ca3b3',whiteSpace:'nowrap'}}>Kontribusi omzet</small>
+     <ContribBar value={r.revenue} total={totalRevenue} color={colors[i%colors.length]}/>
+    </div>
+    {isOpen&&<div className="adv-card-detail">
+     <h3 style={{margin:'12px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Per Advertiser</h3>
+     <div className="table-wrap"><ResponsiveTable><thead><tr><th>Advertiser</th><th>Leads</th><th>Closing</th><th>CR</th>{!hideSpend&&<th>Biaya Iklan</th>}<th>Omzet</th>{!hideSpend&&<th>CAC</th>}{!hideSpend&&<th>CAQ</th>}</tr></thead><tbody>{advs.map(d=>
+      <tr key={d.advertiser}>
+       <td><strong>{d.advertiser}</strong></td>
+       <td>{num(d.leads)}</td>
+       <td>{num(d.closing)}</td>
+       <td><span className="rate">{pct(d.leads?d.closing/d.leads:0)}</span></td>
+       {!hideSpend&&<td>{money(d.spend)}</td>}
+       <td className="money">{money(d.revenue)}</td>
+       {!hideSpend&&<td>{d.closing&&d.spend?money(d.spend/d.closing):'—'}</td>}
+       {!hideSpend&&<td>{d.revenue&&d.spend?pct(d.spend/d.revenue):'—'}</td>}
+      </tr>
+     )}</tbody></ResponsiveTable></div>
+     <h3 style={{margin:'16px 22px 6px',fontSize:13,color:'#5b7a8c',fontWeight:600}}>Per CS</h3>
+     <div className="table-wrap"><ResponsiveTable><thead><tr><th>CS</th><th>Leads</th><th>Closing</th><th>CR</th><th>Unit</th><th>Omzet</th><th>Upsell</th></tr></thead><tbody>{css.map(d=>{
+      const u=d.closing>0?(d.units/d.closing):0;
+      return <tr key={d.cs}>
+       <td><span className="person"><span className="person-avatar">{d.cs.slice(0,2).toUpperCase()}</span>{d.cs}</span></td>
+       <td>{num(d.leads)}</td>
+       <td>{num(d.closing)}</td>
+       <td><span className="rate">{pct(d.leads?d.closing/d.leads:0)}</span></td>
+       <td>{num(d.units)}</td>
+       <td className="money">{money(d.revenue)}</td>
+       <td>{u?u.toFixed(2)+'×':'—'}</td>
+      </tr>})}</tbody></ResponsiveTable></div>
+    </div>}
+   </section>})}
+ </>;
 }
