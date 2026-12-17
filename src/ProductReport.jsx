@@ -63,7 +63,7 @@ function ContribBar({value,total,color}){
 export default function ProductReport({reports,ads,hideSpend}){
  const[expanded,setExpanded]=useState(new Set());
 
- const{rows,totalRevenue,dailyByProd,productNames}=useMemo(()=>{
+ const{rows,totalRevenue,total,dailyByProd,productNames}=useMemo(()=>{
   const byProd={};
   const daily={};
   for(const r of reports){
